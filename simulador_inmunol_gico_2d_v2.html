@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Especificidad Antígeno-Anticuerpo</title>
+    <style>
+        :root {
+            --bg-color: #0d1117; /* Simulación de campo oscuro */
+            --panel-bg: rgba(22, 27, 34, 0.85);
+            --text-color: #c9d1d9;
+            --border-color: #30363d;
+            --btn-bg: #21262d;
+            --btn-hover: #30363d;
+            
+            /* Colores daltónico-amigables (Okabe-Ito) */
+            --color-type-a: #0072B2; /* Azul - Triangular */
+            --color-type-b: #D55E00; /* Naranja/Bermellón - Circular */
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text-color);
+        }
+
+        #simCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Interfaz de Usuario UI */
+        #control-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 15px 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            z-index: 10;
+            max-width: 390px;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.1rem;
+            font-weight: 600;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 8px;
+        }
+
+        .score-board {
+            font-size: 0.95rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(0,0,0,0.4);
+            padding: 8px 12px;
+            border-radius: 6px;
+        }
+
+        .score-val {
+            font-weight: bold;
+            font-size: 1.2rem;
+            color: #56d364;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            font-size: 0.8rem;
+            background: rgba(0,0,0,0.2);
+            padding: 10px;
+            border-radius: 6px;
+        }
+
+        .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .stat-val {
+            font-weight: bold;
+            margin-left: auto;
+        }
+
+        button {
+            background-color: var(--btn-bg);
+            color: var(--text-color);
+            border: 1px solid var(--border-color);
+            padding: 8px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 8px;
+        }
+
+        button:hover {
+            background-color: var(--btn-hover);
+            border-color: #8b949e;
+        }
+
+        .indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            display: inline-block;
+        }
+
+        .ind-a { background-color: var(--color-type-a); }
+        .ind-b { background-color: var(--color-type-b); border-radius: 50%; }
+
+        .btn-group {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+        }
+
+        .control-row {
+            display: flex;
+            gap: 6px;
+        }
+
+        .btn-delete {
+            background-color: #5c1e1e;
+            color: #ff7b72;
+            padding: 8px;
+            min-width: 36px;
+            justify-content: center;
+        }
+
+        .btn-delete:hover {
+            background-color: #8e1f1f;
+            color: #fff;
+        }
+
+        #btn-reset {
+            margin-top: 10px;
+            justify-content: center;
+            background-color: #da3633;
+            color: white;
+            border: none;
+        }
+        #btn-reset:hover { background-color: #b62324; }
+    </style>
+</head>
+<body>
+
+    <div id="control-panel">
+        <h1>Cinemática Antígeno-Anticuerpo</h1>
+        
+        <!-- Marcador principal de complejos formados -->
+        <div class="score-board">
+            <span>Inmunocomplejos:</span>
+            <span id="score" class="score-val">0</span>
+        </div>
+
+        <!-- Panel de conteo de moléculas libres -->
+        <div class="stats-grid">
+            <div class="stat-item"><span class="indicator ind-a"></span> Ac A: <span id="count-ab-a" class="stat-val">0</span></div>
+            <div class="stat-item"><span class="indicator ind-b"></span> Ac B: <span id="count-ab-b" class="stat-val">0</span></div>
+            <div class="stat-item"><span class="indicator ind-a" style="opacity: 0.6;"></span> Ag A: <span id="count-ag-a" class="stat-val">0</span></div>
+            <div class="stat-item"><span class="indicator ind-b" style="opacity: 0.6;"></span> Ag B: <span id="count-ag-b" class="stat-val">0</span></div>
+        </div>
+
+        <!-- Controles de Inyección -->
+        <div class="btn-group">
+            <div class="control-row">
+                <button id="btn-ab-a" style="flex:1;"><span class="indicator ind-a"></span> Inyectar Anticuerpo A (Triangular)</button>
+                <button id="btn-del-ab-a" class="btn-delete" title="Eliminar 1 Anticuerpo A libre">✖</button>
+            </div>
+            <div class="control-row">
+                <button id="btn-ab-b" style="flex:1;"><span class="indicator ind-b"></span> Inyectar Anticuerpo B (Circular)</button>
+                <button id="btn-del-ab-b" class="btn-delete" title="Eliminar 1 Anticuerpo B libre">✖</button>
+            </div>
+            <div class="control-row">
+                <button id="btn-ag-a" style="flex:1;"><span class="indicator ind-a" style="opacity: 0.7;"></span> Introducir Antígeno A</button>
+                <button id="btn-del-ag-a" class="btn-delete" title="Eliminar 1 Antígeno A libre">✖</button>
+            </div>
+            <div class="control-row">
+                <button id="btn-ag-b" style="flex:1;"><span class="indicator ind-b" style="opacity: 0.7;"></span> Introducir Antígeno B</button>
+                <button id="btn-del-ag-b" class="btn-delete" title="Eliminar 1 Antígeno B libre">✖</button>
+            </div>
+        </div>
+
+        <button id="btn-reset">Reiniciar Simulación</button>
+    </div>
+
+    <canvas id="simCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+
+        // Elementos de contadores
+        const elAbA = document.getElementById('count-ab-a');
+        const elAbB = document.getElementById('count-ab-b');
+        const elAgA = document.getElementById('count-ag-a');
+        const elAgB = document.getElementById('count-ag-b');
+
+        let width, height;
+        let particles = [];
+        let complexes = [];
+        let score = 0;
+
+        // Física básica
+        const RADIUS = 18;
+        const BASE_SPEED = 1.5;
+
+        function resizeCanvas() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        /**
+         * Actualiza el conteo en la interfaz gráfica
+         */
+        function updateCounters() {
+            let abA = 0, abB = 0, agA = 0, agB = 0;
+            for (let p of particles) {
+                if (p.kind === 'Antibody') {
+                    if (p.type === 'A') abA++; else abB++;
+                } else {
+                    if (p.type === 'A') agA++; else agB++;
+                }
+            }
+            elAbA.innerText = abA;
+            elAbB.innerText = abB;
+            elAgA.innerText = agA;
+            elAgB.innerText = agB;
+        }
+
+        /**
+         * Resolución de colisiones elásticas
+         */
+        function resolveElasticCollision(p1, p2) {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const distance = Math.hypot(dx, dy);
+            
+            if (distance === 0) return;
+
+            const nx = dx / distance;
+            const ny = dy / distance;
+
+            // Evitar solapamiento
+            const overlap = (p1.radius + p2.radius) - distance;
+            if (overlap > 0) {
+                const shiftX = (nx * overlap) / 2;
+                const shiftY = (ny * overlap) / 2;
+                p1.x -= shiftX; p1.y -= shiftY;
+                p2.x += shiftX; p2.y += shiftY;
+            }
+
+            const dvx = p1.vx - p2.vx;
+            const dvy = p1.vy - p2.vy;
+            const velocityAlongNormal = dvx * nx + dvy * ny;
+
+            if (velocityAlongNormal < 0) return;
+
+            const e = 1; // Colisión 100% elástica
+            const j = (1 + e) * velocityAlongNormal;
+            const impulse = j / 2; 
+
+            p1.vx -= impulse * nx;
+            p1.vy -= impulse * ny;
+            p2.vx += impulse * nx;
+            p2.vy += impulse * ny;
+        }
+
+        class Particle {
+            constructor(x, y, type, kind) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.kind = kind;
+                this.radius = RADIUS;
+                
+                const angle = Math.random() * Math.PI * 2;
+                this.vx = Math.cos(angle) * BASE_SPEED;
+                this.vy = Math.sin(angle) * BASE_SPEED;
+                
+                this.rotation = Math.random() * Math.PI * 2;
+                this.vRot = (Math.random() - 0.5) * 0.05;
+                
+                this.markedForDeletion = false;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.rotation += this.vRot;
+
+                if (this.x - this.radius < 0) { this.x = this.radius; this.vx *= -1; }
+                if (this.x + this.radius > width) { this.x = width - this.radius; this.vx *= -1; }
+                if (this.y - this.radius < 0) { this.y = this.radius; this.vy *= -1; }
+                if (this.y + this.radius > height) { this.y = height - this.radius; this.vy *= -1; }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                
+                const color = this.type === 'A' ? '#0072B2' : '#D55E00';
+                const lighterColor = this.type === 'A' ? '#56B4E9' : '#E69F00';
+                const r = this.radius;
+
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+
+                if (this.kind === 'Antibody') {
+                    // Diseño del anticuerpo en forma de Y con Paratopo
+                    ctx.fillStyle = color;
+                    ctx.strokeStyle = '#fff';
+                    ctx.beginPath();
+                    
+                    // Base y cuello del tallo (Fc)
+                    ctx.moveTo(-r*0.15, r); 
+                    ctx.lineTo(r*0.15, r);
+                    ctx.lineTo(r*0.15, r*0.2); 
+                    
+                    // Brazo derecho (Fab)
+                    ctx.lineTo(r*0.8, -r*0.4); 
+                    ctx.lineTo(r*0.5, -r*0.8); 
+                    
+                    // Región Paratopo (sitio de unión)
+                    if (this.type === 'A') {
+                        // Hendidura Triangular
+                        ctx.lineTo(0, -r*0.2); 
+                        ctx.lineTo(-r*0.5, -r*0.8); 
+                    } else {
+                        // Hendidura Circular (arco hundido)
+                        ctx.arc(0, -r*0.8, r*0.5, 0, Math.PI, false); 
+                    }
+                    
+                    // Brazo izquierdo (Fab)
+                    ctx.lineTo(-r*0.8, -r*0.4); 
+                    ctx.lineTo(-r*0.15, r*0.2); 
+                    
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                } else if (this.kind === 'Antigen') {
+                    // Diseño del Antígeno
+                    const agRad = r * 0.6;
+                    ctx.fillStyle = lighterColor;
+                    ctx.strokeStyle = '#fff';
+                    
+                    // Cuerpo circular base
+                    ctx.beginPath();
+                    ctx.arc(0, 0, agRad, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Epítopo (protuberancia que embona en el paratopo)
+                    ctx.beginPath();
+                    if (this.type === 'A') {
+                        // Epítopo Triangular
+                        ctx.moveTo(-agRad*0.8, agRad*0.5);
+                        ctx.lineTo(0, r * 1.0);
+                        ctx.lineTo(agRad*0.8, agRad*0.5);
+                    } else {
+                        // Epítopo Circular
+                        ctx.arc(0, agRad*0.3, r*0.5, Math.PI, 0, true);
+                    }
+                    ctx.fill();
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
+        }
+
+        class ImmuneComplex {
+            constructor(ab, ag) {
+                this.x = (ab.x + ag.x) / 2;
+                this.y = (ab.y + ag.y) / 2;
+                this.vx = (ab.vx + ag.vx) / 2;
+                this.vy = (ab.vy + ag.vy) / 2;
+                this.rotation = ab.rotation;
+                this.vRot = (Math.random() - 0.5) * 0.02; // Rotación más lenta al ser complejo masivo
+                
+                this.type = ab.type;
+                this.radius = RADIUS * 1.5; 
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.rotation += this.vRot;
+
+                if (this.x - this.radius < 0) { this.x = this.radius; this.vx *= -1; }
+                if (this.x + this.radius > width) { this.x = width - this.radius; this.vx *= -1; }
+                if (this.y - this.radius < 0) { this.y = this.radius; this.vy *= -1; }
+                if (this.y + this.radius > height) { this.y = height - this.radius; this.vy *= -1; }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+                
+                // Efecto de acoplamiento orgánico (ligera opacidad)
+                ctx.globalAlpha = 0.85;
+
+                const color = this.type === 'A' ? '#0072B2' : '#D55E00';
+                const lighterColor = this.type === 'A' ? '#56B4E9' : '#E69F00';
+                const r = RADIUS;
+
+                // 1. Dibujar el anticuerpo (estructura base Y)
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+                ctx.fillStyle = color;
+                ctx.strokeStyle = '#fff';
+                ctx.beginPath();
+                ctx.moveTo(-r*0.15, r);
+                ctx.lineTo(r*0.15, r);
+                ctx.lineTo(r*0.15, r*0.2);
+                ctx.lineTo(r*0.8, -r*0.4);
+                ctx.lineTo(r*0.5, -r*0.8);
+                if (this.type === 'A') {
+                    ctx.lineTo(0, -r*0.2);
+                    ctx.lineTo(-r*0.5, -r*0.8);
+                } else {
+                    ctx.arc(0, -r*0.8, r*0.5, 0, Math.PI, false);
+                }
+                ctx.lineTo(-r*0.8, -r*0.4);
+                ctx.lineTo(-r*0.15, r*0.2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // 2. Dibujar el antígeno encajado perfectamente
+                ctx.save();
+                // Desplazamiento exacto para embonar en la hendidura superior
+                if (this.type === 'A') ctx.translate(0, -r * 1.2); 
+                else ctx.translate(0, -r * 1.0);
+                
+                const agRad = r * 0.6;
+                ctx.fillStyle = lighterColor;
+                
+                ctx.beginPath();
+                ctx.arc(0, 0, agRad, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.beginPath();
+                if (this.type === 'A') {
+                    ctx.moveTo(-agRad*0.8, agRad*0.5);
+                    ctx.lineTo(0, r * 1.0);
+                    ctx.lineTo(agRad*0.8, agRad*0.5);
+                } else {
+                    ctx.arc(0, agRad*0.3, r*0.5, Math.PI, 0, true);
+                }
+                ctx.fill();
+                ctx.stroke();
+                
+                ctx.restore();
+                ctx.restore();
+            }
+        }
+
+        // Lógica de inyección central
+        function injectEntity(type, kind) {
+            const x = width / 2 + (Math.random() - 0.5) * 150;
+            const y = height / 2 + (Math.random() - 0.5) * 150;
+            particles.push(new Particle(x, y, type, kind));
+        }
+
+        // Lógica de eliminación controlada
+        function removeEntity(type, kind) {
+            // Busca la primera molécula libre del tipo especificado y la elimina
+            const index = particles.findIndex(p => p.type === type && p.kind === kind && !p.markedForDeletion);
+            if (index !== -1) {
+                particles.splice(index, 1);
+            }
+        }
+
+        // Eventos UI
+        document.getElementById('btn-ab-a').addEventListener('click', () => injectEntity('A', 'Antibody'));
+        document.getElementById('btn-ab-b').addEventListener('click', () => injectEntity('B', 'Antibody'));
+        document.getElementById('btn-ag-a').addEventListener('click', () => injectEntity('A', 'Antigen'));
+        document.getElementById('btn-ag-b').addEventListener('click', () => injectEntity('B', 'Antigen'));
+        
+        document.getElementById('btn-del-ab-a').addEventListener('click', () => removeEntity('A', 'Antibody'));
+        document.getElementById('btn-del-ab-b').addEventListener('click', () => removeEntity('B', 'Antibody'));
+        document.getElementById('btn-del-ag-a').addEventListener('click', () => removeEntity('A', 'Antigen'));
+        document.getElementById('btn-del-ag-b').addEventListener('click', () => removeEntity('B', 'Antigen'));
+
+        document.getElementById('btn-reset').addEventListener('click', () => {
+            particles = [];
+            complexes = [];
+            score = 0;
+            scoreEl.innerText = score;
+            updateCounters();
+        });
+
+        // Bucle Principal (Main Loop)
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Detección de colisiones e interacciones O(n^2)
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const p1 = particles[i];
+                    const p2 = particles[j];
+                    
+                    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+
+                    if (dist < p1.radius + p2.radius) {
+                        const isAbAgPair = (p1.kind === 'Antibody' && p2.kind === 'Antigen') || 
+                                           (p1.kind === 'Antigen' && p2.kind === 'Antibody');
+
+                        if (isAbAgPair && p1.type === p2.type) {
+                            // Afinidad (Geometría compatible) -> Complejo
+                            p1.markedForDeletion = true;
+                            p2.markedForDeletion = true;
+                            const ab = p1.kind === 'Antibody' ? p1 : p2;
+                            const ag = p1.kind === 'Antigen' ? p1 : p2;
+                            
+                            complexes.push(new ImmuneComplex(ab, ag));
+                            score++;
+                            scoreEl.innerText = score;
+                        } else {
+                            // Impedimento estérico (Geometría incompatible o mismo tipo)
+                            resolveElasticCollision(p1, p2);
+                        }
+                    }
+                }
+            }
+
+            // Colisiones con y entre complejos (Repulsivas)
+            for (let c of complexes) {
+                for (let p of particles) {
+                    if (p.markedForDeletion) continue;
+                    if (Math.hypot(c.x - p.x, c.y - p.y) < c.radius + p.radius) resolveElasticCollision(c, p);
+                }
+                for (let otherC of complexes) {
+                    if (c === otherC) continue;
+                    if (Math.hypot(c.x - otherC.x, c.y - otherC.y) < c.radius + otherC.radius) resolveElasticCollision(c, otherC);
+                }
+            }
+
+            // Garbage collection lógico
+            particles = particles.filter(p => !p.markedForDeletion);
+            
+            // Refrescar contadores de la UI
+            updateCounters();
+
+            // Render
+            particles.forEach(p => { p.update(); p.draw(); });
+            complexes.forEach(c => { c.update(); c.draw(); });
+
+            requestAnimationFrame(animate);
+        }
+
+        // Sembrar escenario inicial
+        for(let i=0; i<3; i++) injectEntity('A', 'Antigen');
+        for(let i=0; i<3; i++) injectEntity('B', 'Antigen');
+
+        animate();
+    </script>
+</body>
+</html>
